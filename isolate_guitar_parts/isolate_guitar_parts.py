@@ -775,6 +775,10 @@ def build_audacity_project(
         shutil.rmtree(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
 
+    # Audacity zoom is pixels per second; fit the whole song in ~1000 px on open.
+    song_len_sec = max((t.shape[-1] for t in unique_tracks), default=0) / SAMPLE_RATE
+    zoom_px_per_sec = min(86.1328125, 1000.0 / song_len_sec) if song_len_sec > 0 else 86.1328125
+
     project = ET.Element(
         "project",
         {
@@ -786,7 +790,7 @@ def build_audacity_project(
             "sel1": "0.0000000000",
             "vpos": "0",
             "h": "0.0000000000",
-            "zoom": "86.1328125000",
+            "zoom": f"{zoom_px_per_sec:.10f}",
             "rate": f"{SAMPLE_RATE:.1f}",
             "snapto": "off",
             "selectionformat": "hh:mm:ss + milliseconds",
