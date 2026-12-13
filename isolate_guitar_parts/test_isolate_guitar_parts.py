@@ -182,6 +182,7 @@ def test_end_to_end_cli() -> None:
         assert root.attrib["projname"] == "raw_data"
         assert root.attrib["audacityversion"] == "2.4.2"
         assert root.attrib["rate"] == "44100.0"
+        assert float(root.attrib["zoom"]) == 86.1328125  # 10 s song: capped at old default
 
         child_summary = []
         for elem in root:
@@ -289,7 +290,29 @@ def test_end_to_end_cli() -> None:
         assert (mono_dir / "output_unique" / "mono.aup").exists()
 
 
+def test_zoom_fits_song_length() -> None:
+    """Default .aup zoom should fit the whole song (~1000 px), never exceeding the old default."""
+    with tempfile.TemporaryDirectory() as tmp:
+        in_dir = Path(tmp) / "long"
+        in_dir.mkdir()
+        duration = 40.0
+        chord = make_tone(duration, 220.0, 1.0, 39.0, amp=0.02)
+        a = chord + make_tone(duration, 880.0, 5.0, 12.0, amp=0.4)
+        b = chord + make_tone(duration, 1175.0, 20.0, 30.0, amp=0.4)
+        sf.write(in_dir / "A.wav", np.stack([a, a]).T, SR, subtype="PCM_24")
+        sf.write(in_dir / "B.wav", np.stack([b, b]).T, SR, subtype="PCM_24")
+        out_dir = Path(tmp) / "out"
+        subprocess.run(
+            ["uv", "run", str(SCRIPT), "--input", str(in_dir), "--output", str(out_dir),
+             "--click-channel", "mix"],
+            capture_output=True, text=True, check=True,
+        )
+        zoom = float(ET.parse(out_dir / "long.aup").getroot().attrib["zoom"])
+        assert abs(zoom - 1000.0 / duration) < 0.01, zoom  # 25 px/s -> 40 s fits in 1000 px
+
+
 if __name__ == "__main__":
     test_leave_one_out_medians()
     test_end_to_end_cli()
+    test_zoom_fits_song_length()
     print("ALL TESTS PASSED!")
