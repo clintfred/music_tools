@@ -551,6 +551,12 @@ def track_music_beats(
     bpm_override: Optional[float] = None,
 ) -> tuple[float, np.ndarray]:
     """Detect tempo and dynamic beat timestamps from musical audio using librosa."""
+    if len(sig) < max(1, int(0.5 * sr)):
+        raise ValueError("Audio is too short to perform beat tracking.")
+    rms = float(np.sqrt(np.mean(sig.astype(np.float32) ** 2)))
+    if rms < 1e-6:
+        raise ValueError("Audio is silent; cannot perform beat tracking.")
+
     # Resample to 22050 Hz for fast, accurate librosa beat tracking
     target_sr = 22050
     if sr != target_sr:
@@ -589,7 +595,10 @@ def analyze_track(
     beats_per_bar: int = 4,
 ) -> ClickAnalysis:
     """Analyze a backing track, detecting source clicks or falling back to beat tracking."""
-    duration_sec = (audio.shape[0] if audio.ndim > 1 else len(audio)) / sr
+    n_samples = audio.shape[0] if audio.ndim > 1 else len(audio)
+    if n_samples == 0 or sr <= 0:
+        raise ValueError("Input audio is empty.")
+    duration_sec = n_samples / sr
     candidates = get_channel_candidates(audio, channel_mode)
 
     best_click_candidate = None
@@ -723,6 +732,17 @@ def save_audio(output_path: Path, audio: np.ndarray, sr: int) -> None:
             raise RuntimeError(f"ffmpeg failed to encode {output_path}: {proc.stderr.strip()}")
 
 
+def parse_bpm(value: str) -> float:
+    """Parse and validate a positive BPM value within a reasonable musical range."""
+    try:
+        bpm = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"Invalid BPM '{value}'.") from exc
+    if not np.isfinite(bpm) or bpm < 20.0 or bpm > 400.0:
+        raise argparse.ArgumentTypeError(f"BPM must be between 20 and 400, got {value}.")
+    return bpm
+
+
 def parse_time_sig_beats(time_sig: str) -> int:
     """Parse numerator from time signature string like '4/4' or '3/4'."""
     parts = time_sig.strip().split("/")
@@ -749,7 +769,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--bpm",
-        type=float,
+        type=parse_bpm,
         default=None,
         help="Optional BPM override (default: auto-detected from input track).",
     )
@@ -794,15 +814,19 @@ def main(argv: Optional[list[str]] = None) -> int:
     audio, sr = load_audio(input_path)
     n_samples = audio.shape[0] if audio.ndim > 1 else len(audio)
 
-    analysis = analyze_track(
-        audio=audio,
-        sr=sr,
-        channel_mode=args.channel,
-        bpm_override=args.bpm,
-        fixed_tempo=args.fixed_tempo,
-        force_accent=args.accent,
-        beats_per_bar=args.time_sig,
-    )
+    try:
+        analysis = analyze_track(
+            audio=audio,
+            sr=sr,
+            channel_mode=args.channel,
+            bpm_override=args.bpm,
+            fixed_tempo=args.fixed_tempo,
+            force_accent=args.accent,
+            beats_per_bar=args.time_sig,
+        )
+    except ValueError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
+        return 1
 
     click_audio = render_click_track(n_samples=n_samples, sr=sr, analysis=analysis)
     save_audio(output_path, click_audio, sr)

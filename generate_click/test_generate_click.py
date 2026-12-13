@@ -228,6 +228,18 @@ class TestGenerateClick(unittest.TestCase):
             p1 = float(np.max(np.abs(out_audio[b1 - 200 : b1 + 1000])))
             self.assertGreater(p0, p1 * 1.15)
 
+    def test_edge_cases_empty_silent_and_invalid_bpm(self) -> None:
+        with self.assertRaises(ValueError):
+            gc.analyze_track(np.zeros(0, dtype=np.float32), SR)
+        with self.assertRaises(ValueError):
+            gc.analyze_track(np.zeros(SR * 2, dtype=np.float32), SR)
+        with self.assertRaises(ValueError):
+            gc.analyze_track(np.ones(int(0.1 * SR), dtype=np.float32) * 0.1, SR)
+        with self.assertRaises(SystemExit):
+            gc.build_parser().parse_args(["song.wav", "--bpm", "0"])
+        with self.assertRaises(SystemExit):
+            gc.build_parser().parse_args(["song.wav", "--bpm", "-120"])
+
 
 if __name__ == "__main__":
     unittest.main()
